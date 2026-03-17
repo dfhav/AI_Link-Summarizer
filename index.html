@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Link Summarizer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 min-h-screen p-4 md:p-8">
+
+    <div class="max-w-2xl mx-auto bg-white p-6 rounded-xl shadow-md">
+        <h1 class="text-2xl font-bold text-slate-800 mb-6 text-center">Gemini Link Summarizer 🚀</h1>
+        
+        <div class="mb-4">
+            <label class="block text-sm font-medium text-gray-700">Gemini API Key</label>
+            <input type="password" id="apiKey" class="w-full p-2 border rounded mt-1" placeholder="Incolla qui la tua API Key">
+        </div>
+
+        <div class="space-y-4">
+            <input type="url" id="urlInput" class="w-full p-3 border rounded-lg focus:ring-2 focus:ring-blue-500" placeholder="https://esempio.com/articolo">
+            
+            <div class="flex gap-4">
+                <select id="length" class="flex-1 p-2 border rounded-lg bg-white text-gray-700">
+                    <option value="breve">Breve (1 paragrafo)</option>
+                    <option value="medio" selected>Medio (2-3 paragrafi)</option>
+                    <option value="lungo">Dettagliato</option>
+                </select>
+                <button onclick="summarize()" id="btn" class="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition">Riassumi</button>
+            </div>
+        </div>
+
+        <div id="loader" class="hidden mt-8 text-center text-blue-600 font-medium">Analisi in corso con Gemini...</div>
+
+        <div id="result" class="mt-8 hidden border-t pt-6">
+            <h2 class="text-xl font-semibold mb-4 text-slate-800">Riassunto (Italiano)</h2>
+            <div id="summaryText" class="text-gray-600 leading-relaxed mb-6"></div>
+            
+            <h3 class="font-bold text-slate-800 mb-2">Punti Chiave:</h3>
+            <ul id="keyPoints" class="list-disc pl-5 space-y-2 text-gray-600"></ul>
+        </div>
+    </div>
+
+    <script>
+        async function summarize() {
+            const apiKey = document.getElementById('apiKey').value;
+            const url = document.getElementById('urlInput').value;
+            const length = document.getElementById('length').value;
+            const btn = document.getElementById('btn');
+            
+            if(!apiKey || !url) return alert("Inserisci API Key e URL!");
+
+            // UI Reset
+            document.getElementById('result').classList.add('hidden');
+            document.getElementById('loader').classList.remove('hidden');
+            btn.disabled = true;
+
+            try {
+                // 1. Fetch del contenuto tramite proxy per evitare CORS
+                const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(url)}`;
+                const response = await fetch(proxyUrl);
+                const data = await response.json();
+                
+                // Pulizia minima del testo (rimozione tag HTML)
+                const doc = new DOMParser().parseFromString(data.contents, 'text/html');
+                const textContent = doc.body.innerText.substring(0, 10000); // Limite 10k caratteri
+
+                // 2. Chiamata a Gemini
+                const prompt = `Analizza questo testo: "${textContent}". 
+                Esegui questi compiti:
+                1. Riassumilo in lingua ITALIANA con una lunghezza ${length}.
+                2. Estrai da 3 a 5 punti chiave (key points) in italiano.
+                Rispondi RIGOROSAMENTE in formato JSON con questa struttura: 
+                {"summary": "testo qui", "key_points": ["punto 1", "punto 2", "punto 3"]}`;
+
+                const geminiRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: prompt }] }]
+                    })
+                });
+
+                const geminiData = await geminiRes.json();
+                const rawResponse = geminiData.candidates[0].content.parts[0].text;
+                
+                // Pulizia per eventuale markdown nel JSON
+                const cleanJson = rawResponse.replace(/```json|```/g, "");
+                const finalResult = JSON.parse(cleanJson);
+
+                // 3. Visualizzazione
+                document.getElementById('summaryText').innerText = finalResult.summary;
+                const pointsList = document.getElementById('keyPoints');
+                pointsList.innerHTML = '';
+                finalResult.key_points.forEach(p => {
+                    const li = document.createElement('li');
+                    li.innerText = p;
+                    pointsList.appendChild(li);
+                });
+
+                document.getElementById('result').classList.remove('hidden');
+            } catch (error) {
+                console.error(error);
+                alert("Errore durante l'elaborazione. Verifica l'API Key o il link.");
+            } finally {
+                document.getElementById('loader').classList.add('hidden');
+                btn.disabled = false;
+            }
+        }
+    </script>
+</body>
+</html>
